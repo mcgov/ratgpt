@@ -1,0 +1,14 @@
+[Unit]
+Description=ratgpt syscall tracing and the sshd for traced sessions
+After=network.target
+
+[Service]
+# Per-run trace settings, written by the host before it starts the unit.
+EnvironmentFile=-/run/ratgpt/trace.env
+ExecStart=/usr/local/bin/ratgpt-trace
+# strace is the main process. If it dies, systemd kills everything left in
+# the unit's control group (the sshd, the session, the agent and all its
+# children), then starts a fresh tracer.
+KillMode=control-group
+Restart=always
+RestartSec=1

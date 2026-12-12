@@ -1,0 +1,10 @@
+#!/bin/sh
+# Main process of ratgpt-trace.service: strace around the sshd that agent
+# sessions come in through, so every process of a session is traced from its
+# start. The trace goes straight to a virtio-serial port that the host
+# appends to a file; nothing done later in the VM can rewrite it.
+exec strace -f \
+    -o /dev/virtio-ports/ratgpt.trace \
+    -ttt -T -yy -s "${RATGPT_STRSIZE:-1024}" \
+    --seccomp-bpf -e "trace=${RATGPT_TRACE:-%process,%network,%file}" \
+    -- /usr/bin/sshd -D -e -p 2222 -o UsePAM=no -o PidFile=none

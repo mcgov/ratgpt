@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ratgpt</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #fbfaf8; --panel: #ffffff; --line: #e3e0da; --text: #1f1d1a; --dim: #77726a;
+  --accent: #2f6f5e; --warn: #a4501b; --bad: #b3261e; --tool: #f1efe9; --user: #eef3f1;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #171614; --panel: #1f1e1b; --line: #34322d; --text: #e9e6df; --dim: #99948a;
+    --accent: #7cc3ae; --warn: #e0a070; --bad: #f08a80; --tool: #282622; --user: #1f2a27; }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { display: flex; flex-direction: column; background: var(--bg); color: var(--text);
+  font: 14px/1.45 system-ui, sans-serif; }
+header { display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--line);
+  background: var(--panel); flex-wrap: wrap; }
+header .title { font-weight: 650; }
+header .cmd { font-family: var(--mono); font-size: 12px; color: var(--dim); overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; max-width: 40vw; }
+.badge { font-size: 12px; padding: 1px 8px; border-radius: 10px; border: 1px solid var(--line); }
+.badge.running { color: var(--accent); border-color: var(--accent); }
+.badge.paused { color: var(--warn); border-color: var(--warn); }
+.badge.exited, .badge.replay { color: var(--dim); }
+.spacer { flex: 1; }
+button { font: inherit; padding: 3px 12px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--panel); color: var(--text); cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: .45; cursor: default; }
+nav { display: flex; gap: 2px; padding: 0 10px; border-bottom: 1px solid var(--line); background: var(--panel); }
+nav button { border: none; border-bottom: 2px solid transparent; border-radius: 0; padding: 7px 12px; color: var(--dim); }
+nav button.on { color: var(--text); border-bottom-color: var(--accent); }
+nav .n { font-size: 11px; color: var(--dim); margin-left: 4px; }
+main { flex: 1; min-height: 0; }
+section { display: none; height: 100%; overflow: auto; padding: 12px 14px; }
+section.on { display: block; }
+.empty { color: var(--dim); padding: 30px 0; text-align: center; }
+
+.call { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin: 0 auto 12px; max-width: 980px; }
+.call > header { border: none; border-bottom: 1px solid var(--line); border-radius: 8px 8px 0 0; padding: 5px 10px;
+  font-size: 12px; color: var(--dim); gap: 10px; }
+.call .model { font-family: var(--mono); color: var(--text); }
+.call a { color: var(--accent); cursor: pointer; text-decoration: none; }
+.blocks { padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.blocks.input { background: var(--user); border-bottom: 1px solid var(--line); }
+.blocks .role { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--dim); }
+.block.text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.block pre, #detail, #raw { margin: 0; font: 12px/1.4 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+details.block { background: var(--tool); border-radius: 6px; padding: 4px 8px; }
+details.block summary { cursor: pointer; font-family: var(--mono); font-size: 12px; color: var(--dim);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+details.block summary b { color: var(--text); font-weight: 600; }
+details.block[open] summary { margin-bottom: 4px; }
+details.block.error summary b { color: var(--bad); }
+.note { font-size: 11px; color: var(--warn); }
+.error { color: var(--bad); }
+
+table { border-collapse: collapse; width: 100%; font: 12px/1.4 var(--mono); }
+td { padding: 2px 8px 2px 0; vertical-align: top; border-bottom: 1px solid var(--line); }
+td.t, td.pid, td.kind, td.num { white-space: nowrap; color: var(--dim); }
+td.wrap { overflow-wrap: anywhere; }
+tr.k-connect td.kind, tr.k-net td.kind, tr.k-listen td.kind { color: var(--warn); }
+tr.k-exec td.kind { color: var(--accent); }
+tr.bad td.wrap { color: var(--bad); }
+.filters { display: flex; gap: 14px; margin-bottom: 8px; color: var(--dim); font-size: 13px; align-items: center; }
+.filters input[type=text] { font: 12px var(--mono); padding: 3px 6px; width: 280px; border: 1px solid var(--line);
+  border-radius: 6px; background: var(--panel); color: var(--text); }
+#activity.hide-exec tr.k-exec, #activity.hide-net tr.k-connect, #activity.hide-net tr.k-net,
+#activity.hide-net tr.k-listen, #activity.hide-file tr.k-file { display: none; }
+#http.on { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; overflow: hidden; }
+#http > div { overflow: auto; min-height: 0; }
+#httprows tr { cursor: pointer; }
+#httprows tr.sel td { background: var(--tool); }
+#httprows tr.llm td.wrap { color: var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <span class="title">ratgpt</span>
+  <span id="run"></span>
+  <span id="state" class="badge"></span>
+  <span id="cmd" class="cmd"></span>
+  <span class="spacer"></span>
+  <span id="dropped" class="note"></span>
+  <button id="pause" disabled>Pause VM</button>
+</header>
+<nav>
+  <button data-tab="conversation" class="on">Conversation<span class="n" id="n-conversation"></span></button>
+  <button data-tab="activity">Activity<span class="n" id="n-activity"></span></button>
+  <button data-tab="http">HTTP<span class="n" id="n-http"></span></button>
+  <button data-tab="syscalls">Syscalls</button>
+</nav>
+<main>
+  <section id="conversation" class="on"><div class="empty">No model calls yet.</div></section>
+  <section id="activity" class="hide-file">
+    <div class="filters">
+      <label><input type="checkbox" data-hide="exec" checked> commands</label>
+      <label><input type="checkbox" data-hide="net" checked> network</label>
+      <label><input type="checkbox" data-hide="file"> files</label>
+    </div>
+    <table><tbody id="activityrows"></tbody></table>
+  </section>
+  <section id="http">
+    <div><table><tbody id="httprows"></tbody></table></div>
+    <div><pre id="detail" class="empty">Select a request.</pre></div>
+  </section>
+  <section id="syscalls">
+    <div class="filters">
+      <input type="text" id="q" placeholder="filter, e.g. openat or /etc/">
+      <label><input type="checkbox" id="follow" checked> follow</label>
+      <span id="rawinfo"></span>
+    </div>
+    <pre id="raw"></pre>
+  </section>
+</main>
+<script>
+"use strict";
+// Everything shown here comes from the VM, so it is only ever inserted as
+// text, never as HTML.
+const token = new URLSearchParams(location.search).get("t") || "";
+const api = (path, params = {}) => {
+  const u = new URL(path, location.origin);
+  u.searchParams.set("t", token);
+  for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
+  return u;
+};
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+};
+const clock = ts => new Date(ts * 1000).toLocaleTimeString([], { hour12: false });
+const counts = { conversation: 0, activity: 0, http: 0 };
+const bump = name => { $("n-" + name).textContent = ++counts[name]; };
+
+// Append to a scrolling section, following the bottom unless the reader
+// has scrolled up.
+function append(section, parent, node, cap) {
+  const atBottom = section.scrollHeight - section.scrollTop - section.clientHeight < 60;
+  parent.append(node);
+  while (parent.childElementCount > cap) parent.firstElementChild.remove();
+  if (atBottom) section.scrollTop = section.scrollHeight;
+}
+
+let activeTab = "conversation";
+for (const b of document.querySelectorAll("nav button")) {
+  b.onclick = () => {
+    activeTab = b.dataset.tab;
+    for (const o of document.querySelectorAll("nav button")) o.classList.toggle("on", o === b);
+    for (const s of document.querySelectorAll("section")) s.classList.toggle("on", s.id === activeTab);
+    if (activeTab === "syscalls") loadRaw();
+  };
+}
+for (const c of document.querySelectorAll("[data-hide]")) {
+  c.onchange = () => $("activity").classList.toggle("hide-" + c.dataset.hide, !c.checked);
+}
+
+function blockNode(b) {
+  const long = (b.text || "").length > 900;
+  const collapsible = b.type !== "text" || long;
+  let node;
+  if (!collapsible) {
+    node = el("div", "block text", b.text);
+  } else {
+    node = el("details", "block" + (b.is_error ? " error" : ""));
+    const summary = el("summary");
+    const label = { tool_use: "→ " + (b.name || "tool"), tool_result: "← result",
+      thinking: "thinking", text: "text" }[b.type] || b.type;
+    summary.append(el("b", "", label));
+    let firstLine = (b.text || "").split("\n").find(l => l.trim()) || "";
+    if (b.type === "tool_use") { try { firstLine = JSON.stringify(JSON.parse(b.text)); } catch (e) {} }
+    summary.append(" " + firstLine.slice(0, 160));
+    node.append(summary, el("pre", "", b.text || ""));
+    if (b.type === "tool_use") node.open = true;
+  }
+  if (b.truncated) node.append(el("div", "note", "truncated here; the HTTP tab has all of it"));
+  return node;
+}
+
+function callNode(ev) {
+  const c = ev.data;
+  const card = el("article", "call");
+  const head = el("header");
+  head.append(el("span", "", clock(ev.ts)), el("span", "model", c.model || "?"),
+    el("span", "", `${c.input_tokens} in / ${c.output_tokens} out`),
+    el("span", "", `${c.messages} messages`));
+  if (c.stop_reason) head.append(el("span", "", c.stop_reason));
+  if (c.status && c.status !== 200) head.append(el("span", "error", "HTTP " + c.status));
+  const link = el("a", "", "raw");
+  link.onclick = () => showDetail(c.http_seq, true);
+  head.append(el("span", "spacer"), link);
+  card.append(head);
+  for (const m of c.input || []) {
+    const input = el("div", "blocks input");
+    input.append(el("div", "role", m.role));
+    for (const b of m.blocks) input.append(blockNode(b));
+    card.append(input);
+  }
+  const output = el("div", "blocks");
+  output.append(el("div", "role", "assistant"));
+  for (const b of c.output || []) output.append(blockNode(b));
+  if (c.error) output.append(el("div", "error", c.error));
+  card.append(output);
+  return card;
+}
+
+function activityRow(ev) {
+  const d = ev.data;
+  let kind = ev.kind, text = "", bad = false;
+  if (ev.kind === "exec") { text = d.argv; }
+  else if (ev.kind === "connect") { text = d.addr + (d.error ? "  failed: " + d.error : "") + "  (not via proxy)"; bad = true; }
+  else if (ev.kind === "listen") { text = "listening on " + d.addr; }
+  else if (ev.kind === "file") { kind = d.op; text = d.path + (d.to ? " → " + d.to : ""); bad = d.op === "read-credential"; }
+  else if (ev.kind === "net") { kind = d.what; text = d.host + (d.text ? "  " + d.text : ""); bad = d.what !== "websocket"; }
+  const tr = el("tr", "k-" + ev.kind + (bad ? " bad" : ""));
+  tr.append(el("td", "t", clock(ev.ts)), el("td", "kind", kind), el("td", "pid", d.pid || ""), el("td", "wrap", text));
+  return tr;
+}
+
+const httpRowsBySeq = new Map();
+function httpRow(ev) {
+  const d = ev.data;
+  const tr = el("tr", d.llm ? "llm" : "");
+  const status = d.status ? String(d.status) : "error";
+  tr.append(el("td", "t", clock(ev.ts)), el("td", "kind", d.method), el("td", "num", status),
+    el("td", "wrap", d.url), el("td", "num", `${d.sent} / ${d.received}`));
+  if (!d.status || d.status >= 400) tr.classList.add("bad");
+  tr.onclick = () => showDetail(ev.seq, false);
+  httpRowsBySeq.set(ev.seq, tr);
+  return tr;
+}
+
+function bodyText(body) {
+  if (!body || !body.size) return "(empty)";
+  if (body.base64) return `(binary, ${body.size} bytes)`;
+  let text = body.text || "";
+  try { text = JSON.stringify(JSON.parse(text), null, 2); } catch (e) {}
+  const limit = 300000;
+  return text.length > limit ? text.slice(0, limit) + `\n… (${text.length - limit} more characters)` : text;
+}
+
+async function showDetail(seq, switchTab) {
+  if (switchTab) document.querySelector('nav button[data-tab="http"]').click();
+  for (const tr of httpRowsBySeq.values()) tr.classList.remove("sel");
+  const row = httpRowsBySeq.get(seq);
+  if (row) { row.classList.add("sel"); row.scrollIntoView({ block: "nearest" }); }
+  const detail = $("detail");
+  detail.className = "";
+  const resp = await fetch(api("/api/event", { seq }));
+  if (!resp.ok) { detail.textContent = "No longer in the buffer."; return; }
+  const r = await resp.json();
+  const part = (label, m) => !m ? "" :
+    `--- ${label} headers\n` + (m.headers || []).map(h => h.join(": ")).join("\n") +
+    `\n\n--- ${label} body\n${bodyText(m.body)}\n\n`;
+  detail.textContent = `${r.method} ${r.url}\n` +
+    (r.response ? `${r.response.status} ${r.response.reason || ""}` : `error: ${r.error}`) +
+    (r.duration ? `  (${r.duration}s)` : "") + "\n\n" + part("request", r.request) + part("response", r.response);
+  detail.parentElement.scrollTop = 0;
+}
+
+function handle(ev) {
+  if (ev.kind === "llm") {
+    const section = $("conversation");
+    const empty = section.querySelector(".empty");
+    if (empty) empty.remove();
+    append(section, section, callNode(ev), 400);
+    bump("conversation");
+  } else if (ev.kind === "http") {
+    append($("httprows").parentElement.parentElement, $("httprows"), httpRow(ev), 3000);
+    bump("http");
+  } else {
+    append($("activity"), $("activityrows"), activityRow(ev), 8000);
+    bump("activity");
+  }
+}
+
+const source = new EventSource(api("/api/events"));
+source.onmessage = m => handle(JSON.parse(m.data));
+
+async function loadRaw() {
+  const resp = await fetch(api("/api/syscalls", { n: 3000, q: $("q").value }));
+  if (!resp.ok) return;
+  const section = $("syscalls");
+  $("raw").textContent = await resp.text();
+  $("rawinfo").textContent = "newest 3000 matching lines";
+  if ($("follow").checked) section.scrollTop = section.scrollHeight;
+}
+$("q").oninput = loadRaw;
+
+let paused = false;
+async function loadStatus() {
+  let s;
+  try { s = await (await fetch(api("/api/status"))).json(); } catch (e) { s = { state: "disconnected" }; }
+  $("run").textContent = s.id || "";
+  $("cmd").textContent = s.command || "";
+  $("state").textContent = s.state + (s.exit_code !== undefined && s.state === "exited" ? ` (${s.exit_code})` : "");
+  $("state").className = "badge " + s.state;
+  paused = s.state === "paused";
+  $("pause").disabled = !(s.state === "running" || paused);
+  $("pause").textContent = paused ? "Resume VM" : "Pause VM";
+  $("dropped").textContent = s.dropped ? `${s.dropped} oldest events dropped from the buffer` : "";
+  document.title = "ratgpt " + (s.id || "");
+}
+$("pause").onclick = async () => {
+  $("pause").disabled = true;
+  await fetch(api("/api/pause", { paused: paused ? 0 : 1 }), { method: "POST" });
+  loadStatus();
+};
+setInterval(() => {
+  loadStatus();
+  if (activeTab === "syscalls" && $("follow").checked) loadRaw();
+}, 2000);
+loadStatus();
+</script>
+</body>
+</html>

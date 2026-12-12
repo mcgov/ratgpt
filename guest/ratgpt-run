@@ -1,0 +1,11 @@
+#!/bin/sh
+# Runs as root inside the VM, in a session of the traced sshd (see
+# ratgpt-trace.service): load the environment, then run the given command
+# as the "agent" user.
+set -a
+. /etc/environment
+[ -f /run/ratgpt/env ] && . /run/ratgpt/env
+set +a
+export HOME=/home/agent USER=agent LOGNAME=agent SHELL=/bin/bash
+cd /home/agent/work
+exec setpriv --reuid=agent --regid=agent --init-groups -- "$@"
